@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>EV Connector Thermal Fault Prevention — Live Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card { background: #1e293b; border-radius: 10px; padding: 14px; border: 1px solid #334155; }
+    .label { font-size: 12px; color: #94a3b8; }
+    .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+    .NORMAL { background: #166534; color: #bbf7d0; }
+    .WARNING { background: #854d0e; color: #fef08a; }
+    .DERATE { background: #9a3412; color: #fed7aa; }
+    .SHUTDOWN { background: #991b1b; color: #fecaca; }
+    #log { background: #020617; padding: 12px; border-radius: 8px; height: 180px; overflow-y: auto; font-family: monospace; font-size: 12px; }
+    button { background: #3b82f6; color: white; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; margin-right: 8px; }
+  </style>
+</head>
+<body>
+  <h2>Intelligent EV Connector — Thermal Monitor (12–24 V DC Prototype)</h2>
+  <p style="color:#94a3b8;font-size:13px;">Simulated telemetry mode. Connect ESP32 WebSerial/UART for physical hardware.</p>
+  <div style="margin-bottom:14px;">
+    <button onclick="injectFault()">Inject Loose Contact Fault</button>
+    <button onclick="resetSim()">Manual Reset</button>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="label">State</div><div class="val"><span id="state" class="badge NORMAL">NORMAL</span></div></div>
+    <div class="card"><div class="label">Contact 1 Temp</div><div class="val" id="tc1">25.0 °C</div></div>
+    <div class="card"><div class="label">Contact 2 Temp</div><div class="val" id="tc2">25.0 °C</div></div>
+    <div class="card"><div class="label">Temp Rise (ΔT)</div><div class="val" id="rise">0.0 K</div></div>
+    <div class="card"><div class="label">Current Limit</div><div class="val" id="ilim">32.0 A</div></div>
+    <div class="card"><div class="label">Control Pilot PWM</div><div class="val" id="pwm">53.3 %</div></div>
+  </div>
+  <div class="card">
+    <div class="label" style="margin-bottom:6px;">Event Log</div>
+    <div id="log"></div>
+  </div>
+
+  <script>
+    let tc1 = 25, tc2 = 25, tamb = 25, r1 = 0.004, latched = false, t = 0;
+    function log(msg) {
+      const el = document.getElementById('log');
+      el.innerHTML = `[t=${t}s] ${msg}<br>` + el.innerHTML;
+    }
+    function injectFault() { r1 = 0.020; log('FAULT INJECTED: Loose Contact (R1=20 mΩ)'); }
+    function resetSim() { tc1 = 25; tc2 = 25; r1 = 0.004; latched = false; log('MANUAL RESET'); }
+    setInterval(() => {
+      t++;
+      let rise = Math.max(tc1, tc2) - tamb;
+      let state = 'NORMAL', ilim = 32.0;
+      if (latched || rise >= 50) { latched = true; state = 'SHUTDOWN'; ilim = 0; }
+      else if (rise >= 42) { state = 'DERATE'; ilim = Math.max(6, 32 * (1 - 0.85 * (rise - 42) / 8)); }
+      else if (rise >= 35 || Math.abs(tc1 - tc2) >= 10) { state = 'WARNING'; }
+      if (!latched) {
+        tc1 += ((ilim * ilim * r1) - (tc1 - tamb) / 8) / 45;
+        tc2 += ((ilim * ilim * 0.004) - (tc2 - tamb) / 8) / 45;
+      }
+      document.getElementById('tc1').textContent = tc1.toFixed(1) + ' °C';
+      document.getElementById('tc2').textContent = tc2.toFixed(1) + ' °C';
+      document.getElementById('rise').textContent = rise.toFixed(1) + ' K';
+      document.getElementById('ilim').textContent = ilim.toFixed(1) + ' A';
+      document.getElementById('pwm').textContent = (ilim < 6 ? 0 : (ilim / 0.6)).toFixed(1) + ' %';
+      const st = document.getElementById('state');
+      st.textContent = state; st.className = 'badge ' + state;
+    }, 500);
+  </script>
+</body>
+</html>
